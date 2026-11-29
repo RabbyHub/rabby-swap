@@ -30,21 +30,18 @@
   "dependencies": {
     "@ethersproject/abi": "^5.7.0",
     "@uniswap/universal-router-sdk": "5.14.0",
-    "axios": "^0.27.2",
     "bignumber.js": "^9.1.1",
     "web3-eth-abi": "^1.8.1",
     "web3-utils": "1.8.1"
   },
   "devDependencies": {
-    "@debank/common": "^0.3.60",
     "@babel/preset-env": "^7.19.1",
+    "@debank/common": "^0.3.60",
     "@rabby-wallet/rabby-api": "^0.7.28",
     "@types/jest": "^29.0.3",
     "@types/node": "^18.7.18",
-    "axios-mock-adapter": "^1.21.2",
     "babel-jest": "^29.0.3",
     "jest": "^29.0.3",
-    "jest-mock-axios": "^4.7.0-beta",
     "rimraf": "^3.0.2",
     "ts-jest": "^29.0.1",
     "ts-node": "^10.9.1",
@@ -53,6 +50,9 @@
   "peerDependencies": {
     "@debank/common": ">=0.3.60",
     "@rabby-wallet/rabby-api": ">=0.6.28"
+  },
+  "resolutions": {
+    "axios": "^0.34.0"
   },
   "author": "vvvvvv1vvvvvv",
   "license": "ISC",
