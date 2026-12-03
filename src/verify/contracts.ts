@@ -6,7 +6,6 @@ import {
 } from "../dexs/uni";
 import { DEX_ROUTER_WHITELIST, DEX_SPENDER_WHITELIST } from "../list";
 import { isSameAddress } from "../utils";
-import { isSwapWrapToken } from "./wrap";
 
 type RouterDexId = keyof typeof DEX_ROUTER_WHITELIST;
 type SpenderDexId = keyof typeof DEX_SPENDER_WHITELIST;
@@ -96,9 +95,7 @@ export const verifyRouterAndSpender = (
     (isUniNativeInput(dexId, chain, payTokenId, nativeTokenAddress) &&
       isSameAddress(UNI_LEGACY_NATIVE_TO_ADDRESSES[chain] || "", router));
   const skipSpender =
-    !spender ||
-    isNativeToken(payTokenId, nativeTokenAddress) ||
-    isSwapWrapToken(payTokenId, receiveTokenId, chain, nativeTokenAddress);
+    !spender || isNativeToken(payTokenId, nativeTokenAddress);
 
   return [
     routerPass,

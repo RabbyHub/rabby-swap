@@ -19,9 +19,6 @@ export const getChainById = (chainId: number) =>
 export const getChainByEnum = (chainEnum: string) =>
   findChain((chain) => chain.enum === chainEnum);
 
-export const getChainByServerId = (serverId: string) =>
-  findChain((chain) => chain.serverId === serverId);
-
 export const getNativeTokenAddress = (chainId: number) => {
   const native = getChainById(chainId)?.nativeTokenAddress;
   if (!native) {

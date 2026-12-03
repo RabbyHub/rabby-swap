@@ -53,7 +53,6 @@ export const SUPPORT_CHAINS = [
 ];
 
 export const getQuote = generateGetQuote({
-  SUPPORT_CHAINS,
   id: "1inch_v6",
   dex: DEX_ENUM.ONEINCH,
 });

@@ -110,7 +110,6 @@ export const generateGetQuote =
     id,
     dex,
   }: {
-    SUPPORT_CHAINS: CHAINS_ENUM[];
     id:
       | "matcha"
       | "matcha_v2"
@@ -175,7 +174,6 @@ export const generateGetQuote =
       },
       fromToken: data.pay_token.id,
       fromTokenAmount: options.amount,
-      fromTokenDecimals: data.pay_token.decimals,
       toToken: data.receive_token.id,
       toTokenAmount: data.receive_token_raw_amount + "",
       toTokenDecimals: data.receive_token.decimals,
@@ -188,6 +186,5 @@ export const generateGetQuote =
           : data.dex_swap_to,
 
       gasUsed: (data as any).gas_used,
-      origin: data,
     };
   };

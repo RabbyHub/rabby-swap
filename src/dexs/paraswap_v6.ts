@@ -22,7 +22,6 @@ export const SUPPORT_CHAINS = [
 ];
 
 export const getQuote = generateGetQuote({
-  SUPPORT_CHAINS,
   id: "paraswap_v6",
   dex: DEX_ENUM.PARASWAPV6,
 });

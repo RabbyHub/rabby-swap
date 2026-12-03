@@ -44,7 +44,6 @@ const toQuote = (fixture: Fixture): QuoteResult => ({
   tx: toTx(fixture),
   fromToken: fixture.quote.pay_token.id,
   fromTokenAmount: fixture.fromTokenAmount,
-  fromTokenDecimals: fixture.quote.pay_token.decimals,
   toToken: fixture.quote.receive_token.id,
   toTokenAmount: String(fixture.quote.receive_token_raw_amount),
   toTokenDecimals: fixture.quote.receive_token.decimals,

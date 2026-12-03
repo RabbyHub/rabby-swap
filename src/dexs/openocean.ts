@@ -127,7 +127,6 @@ export const SUPPORT_CHAINS = [
 ] as CHAINS_ENUM[];
 
 export const getQuote = generateGetQuote({
-  SUPPORT_CHAINS,
   id: "openocean",
   dex: DEX_ENUM.OPENOCEAN,
 });
