@@ -23,4 +23,8 @@ export {
 };
 
 export { decodeCalldata } from "./quote";
-export type { DecodeCalldataResult, TxWithChainId } from "./calldata/types";
+export type {
+  DecodeCalldataOptions,
+  DecodeCalldataResult,
+  TxWithChainId,
+} from "./calldata/types";

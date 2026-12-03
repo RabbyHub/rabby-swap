@@ -16,11 +16,18 @@ export type {
 export {
   CALLDATA_MIN_RECEIVE_TOLERANCE,
   calldataMismatchReasons,
+  getMinReceiveDiagnostic,
   matchDecodedCalldata,
   shouldSkipCalldataMatch,
   verifyCalldata,
 } from "./calldata";
-export type { SwapCalldataMismatch, VerifyCalldataParams } from "./calldata";
+export type {
+  SwapCalldataMismatch,
+  SwapMinReceiveDiagnostic,
+  SwapMinReceiveShortfallBucket,
+  SwapSlippageBucket,
+  VerifyCalldataParams,
+} from "./calldata";
 export { isSwapCalldataReceiverAllowed } from "./receiver";
 export { verifySdk } from "./sdk";
 export type { VerifySdkParams, VerifySdkResult } from "./sdk";
