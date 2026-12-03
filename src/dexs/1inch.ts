@@ -22,7 +22,11 @@
 import { CHAINS_ENUM, KnownChainEnum } from "../chains";
 import { getChainById } from "../chain";
 import { Interface } from "@ethersproject/abi";
-import type { TxWithChainId, DecodeCalldataResult } from "../calldata/types";
+import type {
+  TxWithChainId,
+  DecodeCalldataOptions,
+  DecodeCalldataResult,
+} from "../calldata/types";
 import { generateGetQuote, normalizeEeeeToken } from "../utils";
 import { OneInchABI } from "../abi";
 import { DEX_ENUM } from "../consts";
@@ -55,10 +59,15 @@ export const getQuote = generateGetQuote({
 });
 
 export const decodeCalldata = (
-  tx: TxWithChainId
+  tx: TxWithChainId,
+  options?: DecodeCalldataOptions
 ): DecodeCalldataResult | null => {
+  const onNullReason = options?.onNullReason;
   const chain = getChainById(tx.chainId);
-  if (!chain) return null;
+  if (!chain) {
+    onNullReason?.("unknown_chain");
+    return null;
+  }
   const contractInterface = new Interface(OneInchABI);
   const result = contractInterface.parseTransaction({ data: tx.data });
 
@@ -67,17 +76,20 @@ export const decodeCalldata = (
       result.name
     )
   )
-    return decodeUnoswap(result.args, tx);
+    return decodeUnoswap(result.args, tx, options);
 
   if (result.name !== "swap") {
+    onNullReason?.("oneinch_unsupported_method");
     return null;
   }
 
   const [, desc] = result.args;
   const { srcToken, dstToken, dstReceiver, amount, minReturnAmount } = desc;
 
-  if (!srcToken || !dstToken || !dstReceiver || !amount || !minReturnAmount)
+  if (!srcToken || !dstToken || !dstReceiver || !amount || !minReturnAmount) {
+    onNullReason?.("oneinch_invalid_swap_desc");
     return null;
+  }
 
   return {
     fromToken: normalizeEeeeToken(srcToken, chain.nativeTokenAddress),

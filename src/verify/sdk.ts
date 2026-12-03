@@ -3,8 +3,11 @@ import type { ChainEnum } from "../chains";
 import { DEX_ENUM } from "../consts";
 import type { DecodeCalldataResult, TxWithChainId } from "../calldata/types";
 import type { QuoteResult } from "../quote";
-import { calldataMismatchReasons } from "./calldata";
-import type { SwapCalldataMismatch } from "./calldata";
+import { calldataMismatchReasons, getMinReceiveDiagnostic } from "./calldata";
+import type {
+  SwapCalldataMismatch,
+  SwapMinReceiveDiagnostic,
+} from "./calldata";
 import { decodeSwapCalldataWithDiagnostics } from "./decode";
 import type { SwapCalldataDecodeFailure } from "./decode";
 import { verifyRouterAndSpender } from "./contracts";
@@ -38,6 +41,8 @@ export type VerifySdkResult = {
   decodeFailure?: SwapCalldataDecodeFailure;
   /** 解析成功但字段比对失败时的原因码。不含地址、金额或 calldata。 */
   calldataMismatch?: SwapCalldataMismatch[];
+  /** min_receive 校验失败时的无敏分桶诊断。不含具体金额或地址。 */
+  minReceiveDiagnostic?: SwapMinReceiveDiagnostic;
 };
 
 const toTxWithChainId = (
@@ -76,10 +81,14 @@ export const verifySdk = (p: VerifySdkParams): VerifySdkResult => {
 
   const tx = toTxWithChainId(p.data, p.chainId);
   const slippageRatio = new BigNumber(p.slippage).div(100).toFixed();
+  const candidateTokens = [p.receiveTokenId, p.data?.toToken].filter(
+    (token): token is string => typeof token === "string" && token.length > 0
+  );
   // 2. Calldata 解析及失败诊断（decode.ts）。
   const { decoded, decodeFailure } = decodeSwapCalldataWithDiagnostics(
     actualDexId,
-    tx
+    tx,
+    candidateTokens.length ? { candidateTokens } : undefined
   );
   // 3. 解析结果与报价的币对、金额、最低到账量比较（calldata.ts）。
   const calldataParams = {
@@ -91,6 +100,10 @@ export const verifySdk = (p: VerifySdkParams): VerifySdkResult => {
   };
   const calldataMismatch = calldataMismatchReasons(calldataParams);
   const callDataPass = calldataMismatch.length === 0;
+  const minReceiveDiagnostic =
+    decoded && p.data && calldataMismatch.includes("min_receive")
+      ? getMinReceiveDiagnostic(decoded, p.data, slippageRatio)
+      : undefined;
   // 4. Receiver 收款地址校验（receiver.ts）。
   const receiverPass = isSwapCalldataReceiverAllowed(
     decoded?.toTokenReceiver,
@@ -106,5 +119,6 @@ export const verifySdk = (p: VerifySdkParams): VerifySdkResult => {
     decoded,
     decodeFailure,
     calldataMismatch: callDataPass ? undefined : calldataMismatch,
+    ...(minReceiveDiagnostic ? { minReceiveDiagnostic } : {}),
   };
 };

@@ -4,6 +4,7 @@ import { DEX_ENUM } from "./consts";
 import type {
   Tx,
   TxWithChainId,
+  DecodeCalldataOptions,
   DecodeCalldataResult,
 } from "./calldata/types";
 import { getQuote as wrapTokenGetQuote } from "./dexs/wrapToken";
@@ -122,11 +123,12 @@ export const getQuote = async (
 
 export const decodeCalldata = (
   id: DEX_ENUM,
-  tx: TxWithChainId
+  tx: TxWithChainId,
+  options?: DecodeCalldataOptions
 ): DecodeCalldataResult | null => {
   switch (id) {
     case DEX_ENUM.ONEINCH:
-      return oneInchDecodeCalldata(tx);
+      return oneInchDecodeCalldata(tx, options);
     case DEX_ENUM.PARASWAP:
       return paraSwapDecodeCalldata(tx);
     case DEX_ENUM.ZEROXAPI:
@@ -138,7 +140,7 @@ export const decodeCalldata = (
     case DEX_ENUM.PARASWAPV6:
       return paraSwapV6DecodeCalldata(tx);
     case DEX_ENUM.ZEROXAPIV2:
-      return zeroXV2DecodeCalldata(tx);
+      return zeroXV2DecodeCalldata(tx, options);
     case DEX_ENUM.MAGPIE:
       return magpieDecodeCalldata(tx);
     case DEX_ENUM.SUSHI:

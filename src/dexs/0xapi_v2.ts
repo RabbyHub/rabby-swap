@@ -11,7 +11,15 @@ import { Interface } from "@ethersproject/abi";
 import type { Result } from "@ethersproject/abi";
 import BigNumber from "bignumber.js";
 import { getChainById } from "../chain";
-import type { TxWithChainId, DecodeCalldataResult } from "../calldata/types";
+import type {
+  TxWithChainId,
+  DecodeCalldataOptions,
+  DecodeCalldataResult,
+} from "../calldata/types";
+import {
+  deriveV2PoolOutput,
+  getChainCandidateTokens,
+} from "../calldata/v2Pools";
 import {
   generateGetQuote,
   isSameAddress,
@@ -63,32 +71,54 @@ const fewRouterInterface = new Interface([
   "function swapExactTokensForTokens(uint256 amountIn,uint256 amountOutMin,address[] path,address to,uint256 deadline)",
 ]);
 
+const extractSelector = (data: unknown): string | undefined =>
+  typeof data === "string" && /^0x[0-9a-f]{8}/i.test(data)
+    ? data.slice(0, 10).toLowerCase()
+    : undefined;
+
 const decodeTerminalSwap = (
   actions: string[],
   nativeTokenAddress: string,
-  chainId: number
+  chainId: number,
+  options?: DecodeCalldataOptions
 ) => {
-  if (!actions.length) return null;
+  const onNullReason = options?.onNullReason;
+  if (!actions.length) {
+    onNullReason?.("zerox_empty_actions");
+    return null;
+  }
+  const lastAction = actions[actions.length - 1];
   let swap;
   try {
     swap = terminalSwapInterface.parseTransaction({
-      data: actions[actions.length - 1],
+      data: lastAction,
     });
   } catch {
+    const actionSelector = extractSelector(lastAction);
+    onNullReason?.(
+      actionSelector
+        ? `zerox_unsupported_action:${actionSelector}`
+        : "zerox_unsupported_action"
+    );
     return null;
   }
   let { recipient, amountOutMin } = swap.args;
   const { ppm } = swap.args;
   // V2 的 ppm=0 表示上一跳已直接向池子付款。
-  if (ppm && (ppm.gt(1000000) || (ppm.isZero() && swap.name !== "UNISWAPV2")))
+  if (ppm && (ppm.gt(1000000) || (ppm.isZero() && swap.name !== "UNISWAPV2"))) {
+    onNullReason?.("zerox_invalid_ppm");
     return null;
+  }
   let output: string;
   switch (swap.name) {
     case "UNISWAPV3": {
       // Path = input(20) + n * [forkId(1), poolId(3), sqrtLimit(20), output(20)].
       const { path } = swap.args;
       const length = (path.length - 2) / 2;
-      if (length < 64 || (length - 20) % 44 !== 0) return null;
+      if (length < 64 || (length - 20) % 44 !== 0) {
+        onNullReason?.("zerox_v3_invalid_path");
+        return null;
+      }
       output = `0x${path.slice(-40)}`;
       break;
     }
@@ -97,22 +127,49 @@ const decodeTerminalSwap = (
       // https://github.com/0xProject/0x-settler/blob/master/src/core/Bebop.sol
       const { order } = swap.args;
       // shortcut: ERC20 orders only; native payout flags need separate asset normalization.
-      if (
-        !order.event_id_and_flags.shr(248).isZero() ||
-        order.taker_amount.isZero()
-      )
+      if (!order.event_id_and_flags.shr(248).isZero()) {
+        onNullReason?.("zerox_bebop_native_flag");
         return null;
+      }
+      if (order.taker_amount.isZero()) {
+        onNullReason?.("zerox_bebop_zero_taker");
+        return null;
+      }
       output = order.maker_token;
       break;
     }
     case "UNISWAPV2": {
       const { pool, sellToken, swapInfo } = swap.args;
-      const tokens = ZEROX_V2_POOLS[chainId]?.[pool.toLowerCase()];
-      if (!tokens || (swapInfo & 0xfc) !== 0 || swapInfo >> 8 >= 10000)
+      if ((swapInfo & 0xfc) !== 0 || swapInfo >> 8 >= 10000) {
+        onNullReason?.("zerox_v2_invalid_swap_info");
         return null;
-      const inputIndex = swapInfo & 1 ? 0 : 1;
-      if (!isSameAddress(sellToken, tokens[inputIndex])) return null;
-      output = tokens[1 - inputIndex];
+      }
+      const zeroForOne = Boolean(swapInfo & 1);
+      const tokens = ZEROX_V2_POOLS[chainId]?.[pool.toLowerCase()];
+      if (tokens) {
+        const inputIndex = zeroForOne ? 0 : 1;
+        if (!isSameAddress(sellToken, tokens[inputIndex])) {
+          onNullReason?.("zerox_v2_token_mismatch");
+          return null;
+        }
+        output = tokens[1 - inputIndex];
+      } else {
+        const derived = deriveV2PoolOutput({
+          chainId,
+          input: sellToken,
+          pool,
+          zeroForOne,
+          candidates: getChainCandidateTokens(
+            chainId,
+            options?.candidateTokens
+          ),
+        });
+        if (!derived) {
+          onNullReason?.("zerox_v2_pool_unmatched");
+          return null;
+        }
+        output = derived;
+      }
       break;
     }
     case "BASIC": {
@@ -120,14 +177,20 @@ const decodeTerminalSwap = (
       // BASIC overwrites a calldata word; only the amountIn word may change here.
       if (
         chainId !== FEW_ROUTER_CONFIG.chainId ||
-        !isSameAddress(pool, FEW_ROUTER_CONFIG.address) ||
-        !offset.eq(4)
-      )
+        !isSameAddress(pool, FEW_ROUTER_CONFIG.address)
+      ) {
+        onNullReason?.("zerox_basic_unsupported_pool");
         return null;
+      }
+      if (!offset.eq(4)) {
+        onNullReason?.("zerox_basic_invalid_offset");
+        return null;
+      }
       let inner;
       try {
         inner = fewRouterInterface.parseTransaction({ data });
       } catch {
+        onNullReason?.("zerox_basic_decode_failed");
         return null;
       }
       const { path, to } = inner.args;
@@ -137,16 +200,22 @@ const decodeTerminalSwap = (
           FEW_ROUTER_CONFIG.tokens[path[0].toLowerCase()] || "",
           sellToken
         )
-      )
+      ) {
+        onNullReason?.("zerox_basic_unmapped_token");
         return null;
+      }
       // Few Router unwrapTo pays the underlying token 1:1, not the path's wrapper.
       output = FEW_ROUTER_CONFIG.tokens[path[path.length - 1].toLowerCase()];
-      if (!output) return null;
+      if (!output) {
+        onNullReason?.("zerox_basic_unmapped_token");
+        return null;
+      }
       recipient = to;
       amountOutMin = inner.args.amountOutMin;
       break;
     }
     default:
+      onNullReason?.("zerox_unsupported_action");
       return null;
   }
   if (
@@ -155,8 +224,10 @@ const decodeTerminalSwap = (
     isSameAddress(recipient, NULL_ADDRESS) ||
     !isAddress(output) ||
     isSameAddress(output, NULL_ADDRESS)
-  )
+  ) {
+    onNullReason?.("zerox_invalid_terminal_output");
     return null;
+  }
   return {
     toToken: normalizeEeeeToken(output, nativeTokenAddress),
     minReceiveToTokenAmount: amountOutMin.toString(),
@@ -168,32 +239,48 @@ const decodeSettlerExecute = (
   data: string,
   nativeTokenAddress: string,
   contractInterface: Interface,
-  chainId: number
+  chainId: number,
+  options?: DecodeCalldataOptions
 ): Pick<
   DecodeCalldataResult,
   "toToken" | "minReceiveToTokenAmount" | "toTokenReceiver"
 > | null => {
+  const onNullReason = options?.onNullReason;
   let result;
   try {
     result = contractInterface.parseTransaction({ data });
   } catch {
+    onNullReason?.("zerox_invalid_settler_execute");
     return null;
   }
-  if (result.name !== "execute") return null;
+  if (result.name !== "execute") {
+    onNullReason?.("zerox_invalid_settler_execute");
+    return null;
+  }
 
   const { recipient, buyToken, minAmountOut } = result.args.slippage;
-  if (!recipient || !buyToken || minAmountOut == null) return null;
+  if (!recipient || !buyToken || minAmountOut == null) {
+    onNullReason?.("zerox_invalid_slippage");
+    return null;
+  }
 
   // Settler skips the final transfer/check when both fields are zero.
   // https://github.com/0xProject/0x-settler/blob/master/src/SettlerBase.sol#L88-L111
   if (isSameAddress(buyToken, NULL_ADDRESS) && minAmountOut.isZero()) {
-    return decodeTerminalSwap(result.args.actions, nativeTokenAddress, chainId);
+    return decodeTerminalSwap(
+      result.args.actions,
+      nativeTokenAddress,
+      chainId,
+      options
+    );
   }
   if (
     isSameAddress(recipient, NULL_ADDRESS) ||
     isSameAddress(buyToken, NULL_ADDRESS)
-  )
+  ) {
+    onNullReason?.("zerox_invalid_slippage");
     return null;
+  }
 
   return {
     toToken: normalizeEeeeToken(buyToken, nativeTokenAddress),
@@ -206,27 +293,37 @@ const decodeAllowanceHolderExec = (
   args: Result,
   nativeTokenAddress: string,
   contractInterface: Interface,
-  tx: TxWithChainId
+  tx: TxWithChainId,
+  options?: DecodeCalldataOptions
 ): DecodeCalldataResult | null => {
+  const onNullReason = options?.onNullReason;
   const { operator, token, amount, target, data } = args;
   if (token == null || amount == null || typeof data !== "string" || !data) {
+    onNullReason?.("zerox_invalid_exec_args");
     return null;
   }
 
   // 扣款与执行须由同一 Settler 完成。
-  if (!isSameAddress(operator, target)) return null;
+  if (!isSameAddress(operator, target)) {
+    onNullReason?.("zerox_operator_target_mismatch");
+    return null;
+  }
 
   // 原生币 amount 须匹配 value；ERC20 的 value 须为零。
   const expectedValue = isSameAddress(token, NULL_ADDRESS)
     ? amount.toString()
     : "0";
-  if (!new BigNumber(tx.value).eq(expectedValue)) return null;
+  if (!new BigNumber(tx.value).eq(expectedValue)) {
+    onNullReason?.("zerox_native_value_mismatch");
+    return null;
+  }
 
   const output = decodeSettlerExecute(
     data,
     nativeTokenAddress,
     contractInterface,
-    tx.chainId
+    tx.chainId,
+    options
   );
   if (!output) return null;
 
@@ -238,10 +335,15 @@ const decodeAllowanceHolderExec = (
 };
 
 export const decodeCalldata = (
-  tx: TxWithChainId
+  tx: TxWithChainId,
+  options?: DecodeCalldataOptions
 ): DecodeCalldataResult | null => {
+  const onNullReason = options?.onNullReason;
   const chain = getChainById(tx.chainId);
-  if (!chain) return null;
+  if (!chain) {
+    onNullReason?.("unknown_chain");
+    return null;
+  }
 
   const contractInterface = new Interface(ZeroXABIV2);
   const result = contractInterface.parseTransaction({ data: tx.data });
@@ -251,9 +353,11 @@ export const decodeCalldata = (
         result.args,
         chain.nativeTokenAddress,
         contractInterface,
-        tx
+        tx,
+        options
       );
     default:
+      onNullReason?.("zerox_unsupported_method");
       return null;
   }
 };
