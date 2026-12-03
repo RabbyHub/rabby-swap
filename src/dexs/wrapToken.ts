@@ -1,10 +1,8 @@
 import abiCoder from "web3-eth-abi";
-import { WrapTokenAddressMap, WRAP_TOKEN_SUPPORT_CHAINS } from "../list";
+import { WrapTokenAddressMap } from "../list";
 import { QuoteParams, QuoteResult } from "../quote";
 import { isSameAddress } from "../utils";
 import { getChainByEnum } from "../chain";
-
-export const SUPPORT_CHAINS = WRAP_TOKEN_SUPPORT_CHAINS;
 
 export const getQuote = async (options: QuoteParams): Promise<QuoteResult> => {
   const chain = getChainByEnum(options.chain);

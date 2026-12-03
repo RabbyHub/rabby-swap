@@ -56,7 +56,6 @@ export const SUPPORT_CHAINS = [
 ];
 
 export const getQuote = generateGetQuote({
-  SUPPORT_CHAINS,
   id: "matcha_v2",
   dex: DEX_ENUM.ZEROXAPIV2,
 });

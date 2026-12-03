@@ -57,14 +57,15 @@ import {
 
 export interface QuoteParams {
   fromToken: string;
-  fromTokenDecimals: number;
+  /** @deprecated 未使用，保留仅兼容旧版调用方入参。 */
+  fromTokenDecimals?: number;
   toToken: string;
   amount: string;
   userAddress: string;
   slippage: number;
   feeRate?: number;
+  /** @deprecated 未使用，保留仅兼容旧版调用方入参。 */
   feeAddress?: string;
-  gasPrice?: number;
   insufficient: boolean;
   chain: CHAINS_ENUM;
   fee?: boolean;
@@ -75,7 +76,6 @@ export interface QuoteParams {
 export interface QuoteResult {
   tx: Tx;
   fromToken: string;
-  fromTokenDecimals?: number;
   fromTokenAmount: string;
   toToken: string;
   toTokenDecimals?: number;
@@ -83,7 +83,6 @@ export interface QuoteResult {
   spender: string;
   dexFeeDesc?: string | null;
   gasUsed?: number;
-  origin?: Awaited<ReturnType<OpenApiService["getSwapQuote"]>>;
 }
 
 export const getQuote = async (

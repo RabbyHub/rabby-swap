@@ -41,7 +41,6 @@ export const SUPPORT_CHAINS = [
 ];
 
 export const getQuote = generateGetQuote({
-  SUPPORT_CHAINS,
   id: "kyberswap",
   dex: DEX_ENUM.KYBERSWAP,
 });

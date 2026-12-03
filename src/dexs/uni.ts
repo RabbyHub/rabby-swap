@@ -66,7 +66,6 @@ export const UNI_LEGACY_NATIVE_TO_ADDRESSES = {
 } as Record<CHAINS_ENUM, string>;
 
 export const getQuote = generateGetQuote({
-  SUPPORT_CHAINS,
   id: "uni",
   dex: DEX_ENUM.UNI,
 });

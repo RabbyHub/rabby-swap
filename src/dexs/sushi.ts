@@ -69,7 +69,6 @@ export const SUPPORT_CHAINS = [
 ];
 
 export const getQuote = generateGetQuote({
-  SUPPORT_CHAINS,
   id: "sushi",
   dex: DEX_ENUM.SUSHI,
 });
