@@ -107,6 +107,46 @@ const pools = [
     input: wethBase,
     output: usdcBase,
   },
+  {
+    name: "BSC Biswap V2",
+    chainId: 56,
+    protocol: 0,
+    feeNumerator: 998000000,
+    factory: "0x858e3312ed3a876947ea49d572a7c42de08af7ee",
+    pool: "0x1483767e665b3591677fd49f724bf7430c18bf83",
+    input: usdt,
+    output: usdc,
+  },
+  {
+    name: "BSC ApeSwap V2",
+    chainId: 56,
+    protocol: 0,
+    feeNumerator: 998000000,
+    factory: "0x0841bd0b734e4f5853f0dd8d7ea041c241fb0da6",
+    pool: "0xcd1e0b85b72ea3ecdf8a4b79c7bf9bcff5113829",
+    input: usdt,
+    output: usdc,
+  },
+  {
+    name: "BSC BabySwap V2",
+    chainId: 56,
+    protocol: 0,
+    feeNumerator: 997000000,
+    factory: "0x86407bea2078ea5f5eb5a52b2caa963bc1f889da",
+    pool: "0xcc21b0a9a01fcd2103ff75614480bd6a07869053",
+    input: usdt,
+    output: usdc,
+  },
+  {
+    name: "BSC MDEX V2",
+    chainId: 56,
+    protocol: 0,
+    feeNumerator: 997000000,
+    factory: "0x3cd1c46068daea5ebb0d3f55f6915b10648062b8",
+    pool: "0x9f4da89774570e27170873befd139a79cb1a3da2",
+    input: usdt,
+    output: usdc,
+  },
 ];
 const direction = BigNumber.from(1).shl(247);
 const dexFor = (sample: (typeof pools)[number]) =>
@@ -305,5 +345,149 @@ describe("[1inch] chain-specific unoswap decoding only", () => {
         ])
       )
     ).toBeNull();
+  });
+
+  describe("Base V3 extra fees, incompatible pool rejections, and candidate token derivation", () => {
+    const longTail = "0x21caef8a43163eea865baee23b9c2e327696a3bf";
+    const pancakeV2LongTailPool = "0x66368157821458adf6875ceba349cfa2b5e69ffc";
+    const baseExtraV3Pools = [
+      {
+        name: "Base Uniswap V3 WETH/USDC fee 200",
+        pool: "0x1c450d7d1fd98a0b04e30decfc83497b33a4f608",
+      },
+      {
+        name: "Base Uniswap V3 WETH/USDC fee 300",
+        pool: "0x18b497f71122622557e4634c47a05647ff859f47",
+      },
+      {
+        name: "Base Uniswap V3 WETH/USDC fee 400",
+        pool: "0x56c8989222ed293e3c4a22628d8bca633ce1eb99",
+      },
+    ];
+    const unsupportedPancakeV3Pools = [
+      "0x172fcd41e0913e95784454622d1c3724f546f849",
+      "0x36696169c63e42cd08ce11f5deebbcebae652050",
+      "0x1401ff943d08a7e098328c1d3a9d388923b115d2",
+    ];
+    const bakerySwapUsdtUsdcPool = "0x087a49f79cab8cc13f8a44f9d6e0b2487a9d28e3";
+
+    it.each(baseExtraV3Pools)(
+      "decodes $name in both directions",
+      ({ pool }) => {
+        const forwardDex = BigNumber.from(pool)
+          .or(BigNumber.from(1).shl(253))
+          .or(direction); // wethBase (0x4200...) < usdcBase (0x8335...)
+        expect(
+          normalize(
+            decode(
+              abi.encodeFunctionData("ethUnoswap", [minimum, forwardDex]),
+              8453,
+              amount
+            )
+          )
+        ).toEqual(expected("base", usdcBase));
+
+        const reverseDex = BigNumber.from(pool)
+          .or(BigNumber.from(1).shl(253))
+          .or(BigNumber.from(1).shl(252));
+        expect(
+          normalize(
+            decode(
+              abi.encodeFunctionData("unoswap", [
+                usdcBase,
+                amount,
+                minimum,
+                reverseDex,
+              ]),
+              8453
+            )
+          )
+        ).toEqual(expected(usdcBase, "base"));
+      }
+    );
+
+    it.each(unsupportedPancakeV3Pools)(
+      "rejects unsupported BSC Pancake V3 pool %s",
+      (pool) => {
+        const forwardDex = BigNumber.from(pool)
+          .or(BigNumber.from(1).shl(253))
+          .or(direction);
+        expect(
+          decode(
+            abi.encodeFunctionData("unoswap", [
+              usdt,
+              amount,
+              minimum,
+              forwardDex,
+            ])
+          )
+        ).toBeNull();
+      }
+    );
+
+    it("rejects incompatible BSC BakerySwap V2 pool", () => {
+      const forwardDex = BigNumber.from(bakerySwapUsdtUsdcPool).or(direction);
+      expect(
+        decode(
+          abi.encodeFunctionData("unoswap", [
+            usdt,
+            amount,
+            minimum,
+            forwardDex,
+          ])
+        )
+      ).toBeNull();
+    });
+
+    it("resolves a long-tail V2 output token when passed via candidateTokens without bypassing CREATE2", () => {
+      const dex = BigNumber.from(pancakeV2LongTailPool); // wbnb -> longTail (token1 -> token0, zeroForOne=0)
+      const data = abi.encodeFunctionData("ethUnoswap", [minimum, dex]);
+      const tx = {
+        chainId: 56,
+        data,
+        value: amount,
+        to: router,
+        from: sender,
+      };
+      // Without candidateTokens, the unlisted long-tail output returns null.
+      expect(decodeCalldata(DEX_ENUM.ONEINCH, tx)).toBeNull();
+      // With the matching candidate token, CREATE2 proves the pool output.
+      expect(
+        normalize(
+          decodeCalldata(DEX_ENUM.ONEINCH, tx, {
+            candidateTokens: [longTail],
+          })
+        )
+      ).toEqual(expected("bsc", longTail));
+      // Wrong candidate token or tampered pool or flipped direction must still fail.
+      expect(
+        decodeCalldata(DEX_ENUM.ONEINCH, tx, {
+          candidateTokens: ["0x9999999999999999999999999999999999999999"],
+        })
+      ).toBeNull();
+      expect(
+        decodeCalldata(
+          DEX_ENUM.ONEINCH,
+          {
+            ...tx,
+            data: abi.encodeFunctionData("ethUnoswap", [minimum, dex.add(1)]),
+          },
+          { candidateTokens: [longTail] }
+        )
+      ).toBeNull();
+      expect(
+        decodeCalldata(
+          DEX_ENUM.ONEINCH,
+          {
+            ...tx,
+            data: abi.encodeFunctionData("ethUnoswap", [
+              minimum,
+              dex.xor(direction),
+            ]),
+          },
+          { candidateTokens: [longTail] }
+        )
+      ).toBeNull();
+    });
   });
 });

@@ -4,7 +4,8 @@ import { UNI_V2_PAIR_INIT_CODE_HASH } from "../../consts";
  * 1inch 离线配置：定期核对、手动更新，随 SDK 发布生效。
  * 核对依据：__tests__/fixtures/swap-calldata/swap-parser-regressions.json 的 evidence。
  */
-// V3：链 ID → 工厂地址，新增部署须核对 CREATE2 规则。
+// V3：链 ID → 工厂配置，新增部署须核对 CREATE2 规则。
+// Uniswap V3：
 // https://github.com/Uniswap/sdks/blob/main/sdks/sdk-core/src/addresses.ts
 // https://github.com/Uniswap/sdks/blob/main/sdks/v3-sdk/src/utils/computePoolAddress.ts
 const defaultV3Factory = "0x1F98431c8aD98523631AE4a59f267346ea31F984";
@@ -20,6 +21,31 @@ export const V3_INIT_CODE_HASH =
   "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54";
 // V3 费率档位，新增时核对池地址。
 export const V3_FEES = [100, 500, 3000, 10000];
+const BASE_V3_FEES = [100, 200, 300, 400, 500, 3000, 10000] as const;
+
+export type V3FactoryConfig = {
+  deployer: string;
+  initCodeHash: string;
+  fees: readonly number[];
+};
+
+const uniV3Config = (
+  deployer: string,
+  fees: readonly number[] = V3_FEES
+): V3FactoryConfig => ({
+  deployer,
+  initCodeHash: V3_INIT_CODE_HASH,
+  fees,
+});
+
+export const V3_FACTORY_CONFIGS: Record<number, readonly V3FactoryConfig[]> = {
+  1: [uniV3Config(V3_FACTORIES[1])],
+  10: [uniV3Config(V3_FACTORIES[10])],
+  56: [uniV3Config(V3_FACTORIES[56])],
+  137: [uniV3Config(V3_FACTORIES[137])],
+  8453: [uniV3Config(V3_FACTORIES[8453], BASE_V3_FEES)],
+  42161: [uniV3Config(V3_FACTORIES[42161])],
+};
 
 // V2：链 ID → [工厂, init-code hash]，新增时用 getPair 核对。
 // https://bscscan.com/address/0xbcfccbde45ce874adcb698cc183debcf17952812#readContract
@@ -40,6 +66,23 @@ export const EXTRA_V2_FACTORIES: Record<number, readonly [string, string][]> = {
       "0xca143ce32fe78f1f7019d7d551a6402fc5350c73",
       "0x00fb7f630766e6a796048ea87d01acd3068e8ff67d078148a3fa3f4a84f69bd5",
     ],
+    // Biswap、ApeSwap、BabySwap、MDEX（已按链上 getPair + CREATE2 核对；排除仅实现 3 参数 swap 的 BakerySwap）。
+    [
+      "0x858e3312ed3a876947ea49d572a7c42de08af7ee",
+      "0xfea293c909d87cd4153593f077b76bb7e94340200f4ee84211ae8e4f9bd7ffdf",
+    ],
+    [
+      "0x0841bd0b734e4f5853f0dd8d7ea041c241fb0da6",
+      "0xf4ccce374816856d11f00e4069e7cada164065686fbef53c6167a63ec2fd8c5b",
+    ],
+    [
+      "0x86407bea2078ea5f5eb5a52b2caa963bc1f889da",
+      "0x48c8bec5512d397a5d512fbb7d83d515e7b6d91e9838730bd1aa1b16575da7f5",
+    ],
+    [
+      "0x3cd1c46068daea5ebb0d3f55f6915b10648062b8",
+      "0x0d994d996174b05cfc7bed897dc1b20b4c458fc8d64fe98bc78b3c64a6b4d093",
+    ],
   ],
   // QuickSwap Polygon，依据见 evidence.blocked。
   137: [
@@ -51,11 +94,29 @@ export const EXTRA_V2_FACTORIES: Record<number, readonly [string, string][]> = {
 
 // 补充候选币，仅用于解析，不影响币种分类。
 export const EXTRA_CANDIDATE_TOKENS: Record<number, readonly string[]> = {
-  // 已核实池中的 MATTER、TUNE、HSK，仅作为解析候选。
+  // 已核实池中的 MATTER、TUNE、HSK 以及后端 chain_config.yaml 的 ETH 衍生币，仅作为解析候选。
   1: [
     "0x9b99cca871be05119b2012fd4474731dd653febe",
     "0x1fac00ccee478eced6a120a50ed2ab28ee7fe32b",
     "0xe7c6bf469e97eeb0bfb74c8dbff5bd47d4c1c98a",
+    "0x04c154b66cb340f3ae24111cc767e0184ed00cc6",
+    "0xf1376bcef0f78459c0ed0ba5ddce976f1ddf51f4",
+    "0x734eec7930bc84ec5732022b9eb949a81fb89abe",
+    "0x7690202e2c2297bcd03664e31116d1dffe7e3b73",
+  ],
+  // 后端 chain_config.yaml 及 BSC 常见交易资产（ETH、BTCB、CAKE、ETH 衍生币）。
+  56: [
+    "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+    "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
+    "0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82",
+    "0x250632378e573c6be1ac2f97fcdf00515d0aa91b",
+    "0xa2e3356610840701bdf5611a53974510ae27e2e1",
+    "0x26c5e01524d2e6280a48f2c50ff6de7e52e9611c",
+    "0x4db5a66e937a9f4473fa95b1caf1d1e1d62e29ea",
+    "0x80137510979822322193fc997d400d5a6c747bf7",
+    "0x2416092f143378750bb29b79ed961ab195cceea5",
+    "0x300d2c875c6fb8ce4bf5480b4d34b7c9ea8a33a4",
+    "0x04c0599ae5a44757c0af6f9ec3b93da8976c150a",
   ],
   // Polygon WETH，非 WPOL。
   137: ["0x7ceb23fd6bc0add59e62ac25578270cff1b9f619"],
@@ -194,6 +255,14 @@ export const CURVE_POOLS: Record<
         "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
       ],
       hasReceiver: false,
+    },
+    // crvUSD/USDC
+    "0x4dece678ceceb27446b35c672dc7d61f30bad69e": {
+      coins: [
+        "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+        "0xf939e0a03fb07f59a73314e73794be0e57ac1b4e",
+      ],
+      hasReceiver: true,
     },
     // 4pool
     "0x4e0915c88bc70750d68c481540f081fefaf22273": {
@@ -668,6 +737,17 @@ export const CURVE_POOLS: Record<
       coins: [
         "0xc581b735a1688071a1746c968e0798d642ede491",
         "0xd71ecff9342a5ced620049e616c5035f1db98620",
+      ],
+      hasReceiver: false,
+    },
+  },
+  56: {
+    // Ellipsis 3EPS (BUSD/USDC/USDT)
+    "0x160caed03795365f3a589f10c379ffa7d75d4e76": {
+      coins: [
+        "0xe9e7cea3dedca5984780bafc599bd69add087d56",
+        "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d",
+        "0x55d398326f99059ff775485246999027b3197955",
       ],
       hasReceiver: false,
     },

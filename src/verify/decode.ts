@@ -1,5 +1,9 @@
 import { DEX_ENUM } from "../consts";
-import type { DecodeCalldataResult, TxWithChainId } from "../calldata/types";
+import type {
+  DecodeCalldataOptions,
+  DecodeCalldataResult,
+  TxWithChainId,
+} from "../calldata/types";
 import { decodeCalldata } from "../quote";
 
 /**
@@ -62,18 +66,32 @@ export type SwapCalldataDecodeResult = {
 /** Preserve decode failures separately from the existing verification policy. */
 export const decodeSwapCalldataWithDiagnostics = (
   dexId: DEX_ENUM | null,
-  tx?: TxWithChainId
+  tx?: TxWithChainId,
+  options?: Pick<DecodeCalldataOptions, "candidateTokens">
 ): SwapCalldataDecodeResult => {
   if (!dexId || dexId === DEX_ENUM.WRAPTOKEN || !tx) return { decoded: null };
   const selector =
     typeof tx.data === "string" && /^0x[0-9a-f]{8}/i.test(tx.data)
       ? tx.data.slice(0, 10).toLowerCase()
       : undefined;
+  let nullDetail: string | undefined;
   try {
-    const decoded = decodeCalldata(dexId, tx);
+    const decoded = decodeCalldata(dexId, tx, {
+      ...options,
+      onNullReason: (reason) => {
+        if (!nullDetail && reason) nullDetail = reason;
+      },
+    });
     return decoded
       ? { decoded }
-      : { decoded, decodeFailure: { reason: "returned_null", selector } };
+      : {
+          decoded,
+          decodeFailure: {
+            reason: "returned_null",
+            selector,
+            ...(nullDetail ? { detail: nullDetail } : {}),
+          },
+        };
   } catch (error) {
     const decodeError = error as {
       code?: unknown;
@@ -103,6 +121,7 @@ export const decodeSwapCalldataWithDiagnostics = (
 /** wrap、无 dex、无 tx、解码失败时返回 null，保持原有接口。 */
 export const decodeSwapCalldata = (
   dexId: DEX_ENUM | null,
-  tx?: TxWithChainId
+  tx?: TxWithChainId,
+  options?: Pick<DecodeCalldataOptions, "candidateTokens">
 ): DecodeCalldataResult | null =>
-  decodeSwapCalldataWithDiagnostics(dexId, tx).decoded;
+  decodeSwapCalldataWithDiagnostics(dexId, tx, options).decoded;

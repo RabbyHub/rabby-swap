@@ -250,4 +250,43 @@ describe("[1inch] Curve decoding only", () => {
     expect(decoded({ ...tx, chainId: 56 })).toBeNull();
     expect(decoded(encode(dex, usdt))).toBeNull();
   });
+
+  it("decodes ETH crvUSD/USDC and BSC Ellipsis 3EPS pools", () => {
+    const usdcEth = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
+    const crvUsdUsdcPool = BigNumber.from(
+      "0x4dece678ceceb27446b35c672dc7d61f30bad69e"
+    )
+      .or(BigNumber.from(2).shl(253))
+      .or(BigNumber.from(1).shl(244))
+      .or(BigNumber.from(2).shl(184))
+      .or(BigNumber.from(8).shl(192))
+      .or(BigNumber.from(1).shl(200))
+      .or(BigNumber.from(8).shl(208))
+      .or(BigNumber.from(0).shl(216))
+      .or(BigNumber.from(1).shl(224))
+      .or(BigNumber.from(0).shl(232));
+    expect(decoded(encode(crvUsdUsdcPool, crvusd))).toEqual({
+      ...expected,
+      fromToken: crvusd,
+      toToken: usdcEth,
+    });
+
+    const usdcBsc = "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d";
+    const usdtBsc = "0x55d398326f99059ff775485246999027b3197955";
+    const ellipsis3eps = BigNumber.from(
+      "0x160caed03795365f3a589f10c379ffa7d75d4e76"
+    )
+      .or(BigNumber.from(2).shl(253))
+      .or(BigNumber.from(8).shl(192))
+      .or(BigNumber.from(1).shl(200))
+      .or(BigNumber.from(8).shl(208))
+      .or(BigNumber.from(2).shl(216))
+      .or(BigNumber.from(1).shl(224))
+      .or(BigNumber.from(2).shl(232));
+    expect(decoded({ ...encode(ellipsis3eps, usdcBsc), chainId: 56 })).toEqual({
+      ...expected,
+      fromToken: usdcBsc,
+      toToken: usdtBsc,
+    });
+  });
 });

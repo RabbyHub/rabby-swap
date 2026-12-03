@@ -1,9 +1,13 @@
+import { Interface } from "@ethersproject/abi";
+import { BigNumber as EthersBigNumber } from "@ethersproject/bignumber";
 import { CHAINS, CHAINS_ENUM } from "@debank/common";
 import {
   DEX_ENUM,
   DEX_ROUTER_WHITELIST,
   UNI_NATIVE_TO_ADDRESSES,
   WrapTokenAddressMap,
+  decodeSwapCalldataWithDiagnostics,
+  getMinReceiveDiagnostic,
   getRouter,
   getSpender,
   isSwapWrapToken,
@@ -472,4 +476,384 @@ describe("verifySdk", () => {
     expect(res.routerPass).toBe(false);
     expect(res.isSdkDataPass).toBe(false);
   });
+
+  it("uses receiveTokenId as CREATE2 candidate in verifySdk for 1inch and 0xAPIV2", () => {
+    const bscNative = CHAINS[CHAINS_ENUM.BSC].nativeTokenAddress;
+    const usdtBsc = "0x55d398326f99059ff775485246999027b3197955";
+    const usdcBsc = "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d";
+    const longTail = "0x21caef8a43163eea865baee23b9c2e327696a3bf";
+    const pancakeV2LongTailPool = "0x66368157821458adf6875ceba349cfa2b5e69ffc";
+    const pancakeV2UsdtUsdcPool = "0xec6557348085aa57c72514d67070dc863c0a5a8c";
+
+    // 1. 1inch BSC ethUnoswap -> long-tail token via PancakeSwap V2
+    const oneInchIface = new Interface([
+      "function ethUnoswap(uint256 minReturn,uint256 dex)",
+    ]);
+    const oneInchRouterBsc =
+      DEX_ROUTER_WHITELIST[DEX_ENUM.ONEINCH][CHAINS_ENUM.BSC];
+    const oneInchData = oneInchIface.encodeFunctionData("ethUnoswap", [
+      "990000",
+      EthersBigNumber.from(pancakeV2LongTailPool),
+    ]);
+    const oneInchRes = verifySdk({
+      chain: CHAINS_ENUM.BSC,
+      dexId: DEX_ENUM.ONEINCH,
+      slippage: 1,
+      data: {
+        tx: {
+          from: USER,
+          to: oneInchRouterBsc,
+          data: oneInchData,
+          value: "1000000",
+        },
+        fromToken: bscNative,
+        fromTokenAmount: "1000000",
+        toToken: longTail,
+        toTokenAmount: "1000000",
+        spender: oneInchRouterBsc,
+      },
+      payTokenId: bscNative,
+      receiveTokenId: longTail,
+      nativeTokenAddress: bscNative,
+      chainId: 56,
+      userAddress: USER,
+    });
+    expect(oneInchRes.isSdkDataPass).toBe(true);
+    expect(oneInchRes.decoded?.toToken.toLowerCase()).toBe(longTail);
+
+    // 2. 0xAPIV2 UNISWAPV2 pool NOT in ZEROX_V2_POOLS (BSC Pancake V2 USDT -> USDC)
+    const zeroxIface = new Interface([
+      "function exec(address operator,address token,uint256 amount,address target,bytes data)",
+      "function execute((address recipient,address buyToken,uint256 minAmountOut) slippage,bytes[] actions,bytes32 zid)",
+      "function UNISWAPV2(address recipient,address sellToken,uint256 ppm,address pool,uint24 swapInfo,uint256 amountOutMin)",
+    ]);
+    const zeroxRouterBsc =
+      DEX_ROUTER_WHITELIST[DEX_ENUM.ZEROXAPIV2][CHAINS_ENUM.BSC];
+    const settler = "0x3333333333333333333333333333333333333333";
+    // usdtBsc (0x55d3...) < usdcBsc (0x8ac7...), so sellToken is token0 => swapInfo & 1 === 1
+    const v2Action = zeroxIface.encodeFunctionData("UNISWAPV2", [
+      USER,
+      usdtBsc,
+      1000000,
+      pancakeV2UsdtUsdcPool,
+      (25 << 8) | 1,
+      "990000",
+    ]);
+    const executeData = zeroxIface.encodeFunctionData("execute", [
+      { recipient: ZERO, buyToken: ZERO, minAmountOut: 0 },
+      [v2Action],
+      "0x" + "00".repeat(32),
+    ]);
+    const execData = zeroxIface.encodeFunctionData("exec", [
+      settler,
+      usdtBsc,
+      "1000000",
+      settler,
+      executeData,
+    ]);
+    const zeroxRes = verifySdk({
+      chain: CHAINS_ENUM.BSC,
+      dexId: DEX_ENUM.ZEROXAPIV2,
+      slippage: 1,
+      data: {
+        tx: {
+          from: USER,
+          to: zeroxRouterBsc,
+          data: execData,
+          value: "0",
+        },
+        fromToken: usdtBsc,
+        fromTokenAmount: "1000000",
+        toToken: usdcBsc,
+        toTokenAmount: "1000000",
+        spender: zeroxRouterBsc,
+      },
+      payTokenId: usdtBsc,
+      receiveTokenId: usdcBsc,
+      nativeTokenAddress: bscNative,
+      chainId: 56,
+      userAddress: USER,
+    });
+    expect(zeroxRes.isSdkDataPass).toBe(true);
+    expect(zeroxRes.decoded?.toToken.toLowerCase()).toBe(usdcBsc);
+
+    // Ensure mismatched quote token cannot spoof a different V2 pool.
+    const spoofedRes = verifySdk({
+      chain: CHAINS_ENUM.BSC,
+      dexId: DEX_ENUM.ONEINCH,
+      slippage: 1,
+      data: {
+        tx: {
+          from: USER,
+          to: oneInchRouterBsc,
+          data: oneInchData,
+          value: "1000000",
+        },
+        fromToken: bscNative,
+        fromTokenAmount: "1000000",
+        toToken: ATTACKER,
+        toTokenAmount: "1000000",
+        spender: oneInchRouterBsc,
+      },
+      payTokenId: bscNative,
+      receiveTokenId: ATTACKER,
+      nativeTokenAddress: bscNative,
+      chainId: 56,
+      userAddress: USER,
+    });
+    expect(spoofedRes.isSdkDataPass).toBe(false);
+    expect(spoofedRes.decodeFailure?.detail).toBe("oneinch_v2_pool_unmatched");
+  });
+
+  it("populates minReceiveDiagnostic when min_receive fails without changing calldataMismatch", () => {
+    const oneInchIface = new Interface([
+      "function swap(address executor,(address srcToken,address dstToken,address srcReceiver,address dstReceiver,uint256 amount,uint256 minReturnAmount,uint256 flags) desc,bytes data)",
+    ]);
+    const swapData = oneInchIface.encodeFunctionData("swap", [
+      USER,
+      {
+        srcToken: USDC,
+        dstToken: WETH,
+        srcReceiver: USER,
+        dstReceiver: USER,
+        amount: "1000000",
+        minReturnAmount: "800000000000000000", // expected min = 990000000000000000 (~19.2% shortfall)
+        flags: 0,
+      },
+      "0x",
+    ]);
+    const res = verifySdk({
+      chain: CHAINS_ENUM.ETH,
+      dexId: DEX_ENUM.ONEINCH,
+      slippage: 1,
+      data: quote({
+        tx: { from: USER, to: ONEINCH_ETH, data: swapData, value: "0" },
+        toTokenAmount: "1000000000000000000",
+      }),
+      payTokenId: USDC,
+      receiveTokenId: WETH,
+      nativeTokenAddress: ETH_NATIVE,
+      chainId: 1,
+      userAddress: USER,
+    });
+    expect(res.callDataPass).toBe(false);
+    expect(res.calldataMismatch).toEqual(["min_receive"]);
+    expect(res.minReceiveDiagnostic).toEqual({
+      shortfallBucket: "10_to_20_pct",
+      slippageBucket: "0_5_to_1_pct",
+    });
+  });
+});
+
+describe("returned_null and min_receive diagnostics", () => {
+  it("reports fine-grained detail codes for 1inch and 0xAPIV2 returned_null failures", () => {
+    const oneInchIface = new Interface([
+      "function unoswap(uint256 token,uint256 amount,uint256 minReturn,uint256 dex)",
+    ]);
+    const unsupportedProtoData = oneInchIface.encodeFunctionData("unoswap", [
+      USDC,
+      "1000",
+      "900",
+      EthersBigNumber.from(ATTACKER).or(EthersBigNumber.from(3).shl(253)),
+    ]);
+    expect(
+      decodeSwapCalldataWithDiagnostics(DEX_ENUM.ONEINCH, {
+        chainId: 1,
+        from: USER,
+        to: ONEINCH_ETH,
+        data: unsupportedProtoData,
+        value: "0",
+      }).decodeFailure
+    ).toEqual({
+      reason: "returned_null",
+      selector: "0x83800a8e",
+      detail: "oneinch_unsupported_protocol",
+    });
+
+    const unknownCurveData = oneInchIface.encodeFunctionData("unoswap", [
+      USDC,
+      "1000",
+      "900",
+      EthersBigNumber.from(ATTACKER).or(EthersBigNumber.from(2).shl(253)),
+    ]);
+    expect(
+      decodeSwapCalldataWithDiagnostics(DEX_ENUM.ONEINCH, {
+        chainId: 1,
+        from: USER,
+        to: ONEINCH_ETH,
+        data: unknownCurveData,
+        value: "0",
+      }).decodeFailure
+    ).toEqual({
+      reason: "returned_null",
+      selector: "0x83800a8e",
+      detail: "oneinch_curve_unknown_pool",
+    });
+
+    // 0xAPIV2 unsupported inner terminal action surfaces 4-byte action selector only
+    const zeroxIface = new Interface([
+      "function exec(address operator,address token,uint256 amount,address target,bytes data)",
+      "function execute((address recipient,address buyToken,uint256 minAmountOut) slippage,bytes[] actions,bytes32 zid)",
+    ]);
+    const settler = "0x3333333333333333333333333333333333333333";
+    const unknownAction = "0x12345678" + "aa".repeat(32);
+    const executeData = zeroxIface.encodeFunctionData("execute", [
+      { recipient: ZERO, buyToken: ZERO, minAmountOut: 0 },
+      [unknownAction],
+      "0x" + "00".repeat(32),
+    ]);
+    const execData = zeroxIface.encodeFunctionData("exec", [
+      settler,
+      USDC,
+      "1000",
+      settler,
+      executeData,
+    ]);
+    expect(
+      decodeSwapCalldataWithDiagnostics(DEX_ENUM.ZEROXAPIV2, {
+        chainId: 1,
+        from: USER,
+        to: DEX_ROUTER_WHITELIST[DEX_ENUM.ZEROXAPIV2][CHAINS_ENUM.ETH],
+        data: execData,
+        value: "0",
+      }).decodeFailure
+    ).toEqual({
+      reason: "returned_null",
+      selector: "0x2213bc0b",
+      detail: "zerox_unsupported_action:0x12345678",
+    });
+
+    // Excluded BSC PancakeSwap V3 pool returns oneinch_v3_pool_unmatched
+    const pancakeV3BscPool = "0x36696169c63e42cd08ce11f5deebbcebae652050";
+    const usdtBsc = "0x55d398326f99059ff775485246999027b3197955";
+    const wbnb = WrapTokenAddressMap[CHAINS_ENUM.BSC];
+    const pancakeV3UnoswapData = oneInchIface.encodeFunctionData("unoswap", [
+      usdtBsc,
+      "1000",
+      "900",
+      EthersBigNumber.from(pancakeV3BscPool)
+        .or(EthersBigNumber.from(1).shl(253))
+        .or(EthersBigNumber.from(1).shl(247)),
+    ]);
+    expect(
+      decodeSwapCalldataWithDiagnostics(
+        DEX_ENUM.ONEINCH,
+        {
+          chainId: 56,
+          from: USER,
+          to: DEX_ROUTER_WHITELIST[DEX_ENUM.ONEINCH][CHAINS_ENUM.BSC],
+          data: pancakeV3UnoswapData,
+          value: "0",
+        },
+        { candidateTokens: [wbnb] }
+      ).decodeFailure
+    ).toEqual({
+      reason: "returned_null",
+      selector: "0x83800a8e",
+      detail: "oneinch_v3_pool_unmatched",
+    });
+
+    // Excluded BSC BakerySwap V2 pool returns zerox_v2_pool_unmatched
+    const bakerySwapBscPool = "0x087a49f79cab8cc13f8a44f9d6e0b2487a9d28e3";
+    const usdcBsc = "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d";
+    const zeroxV2Iface = new Interface([
+      "function exec(address operator,address token,uint256 amount,address target,bytes data)",
+      "function execute((address recipient,address buyToken,uint256 minAmountOut) slippage,bytes[] actions,bytes32 zid)",
+      "function UNISWAPV2(address recipient,address sellToken,uint256 ppm,address pool,uint24 swapInfo,uint256 amountOutMin)",
+    ]);
+    const bakeryAction = zeroxV2Iface.encodeFunctionData("UNISWAPV2", [
+      USER,
+      usdtBsc,
+      1000000,
+      bakerySwapBscPool,
+      1,
+      "900",
+    ]);
+    const bakeryExecuteData = zeroxV2Iface.encodeFunctionData("execute", [
+      { recipient: ZERO, buyToken: ZERO, minAmountOut: 0 },
+      [bakeryAction],
+      "0x" + "00".repeat(32),
+    ]);
+    const bakeryExecData = zeroxV2Iface.encodeFunctionData("exec", [
+      settler,
+      usdtBsc,
+      "1000",
+      settler,
+      bakeryExecuteData,
+    ]);
+    expect(
+      decodeSwapCalldataWithDiagnostics(
+        DEX_ENUM.ZEROXAPIV2,
+        {
+          chainId: 56,
+          from: USER,
+          to: DEX_ROUTER_WHITELIST[DEX_ENUM.ZEROXAPIV2][CHAINS_ENUM.BSC],
+          data: bakeryExecData,
+          value: "0",
+        },
+        { candidateTokens: [usdcBsc] }
+      ).decodeFailure
+    ).toEqual({
+      reason: "returned_null",
+      selector: "0x2213bc0b",
+      detail: "zerox_v2_pool_unmatched",
+    });
+  });
+
+  it.each([
+    ["950000", "1000000", 0.01, undefined],
+    [
+      "0",
+      "1000000",
+      0.01,
+      {
+        shortfallBucket: "zero_or_negative_min_receive",
+        slippageBucket: "0_5_to_1_pct",
+      },
+    ],
+    [
+      "1000",
+      "0",
+      0.003,
+      {
+        shortfallBucket: "invalid_quote_minimum",
+        slippageBucket: "lt_0_5_pct",
+      },
+    ],
+    [
+      "920000",
+      "1000000",
+      0.01,
+      { shortfallBucket: "5_to_10_pct", slippageBucket: "0_5_to_1_pct" },
+    ],
+    [
+      "850000",
+      "1000000",
+      0.02,
+      { shortfallBucket: "10_to_20_pct", slippageBucket: "1_to_3_pct" },
+    ],
+    [
+      "600000",
+      "1000000",
+      0.05,
+      { shortfallBucket: "20_to_50_pct", slippageBucket: "3_to_5_pct" },
+    ],
+    [
+      "400000",
+      "1000000",
+      0.15,
+      { shortfallBucket: "over_50_pct", slippageBucket: "over_10_pct" },
+    ],
+  ])(
+    "classifies min_receive diagnostic (%s vs %s at slippage %s)",
+    (minReceiveToTokenAmount, toTokenAmount, slippageRatio, expected) => {
+      expect(
+        getMinReceiveDiagnostic(
+          { minReceiveToTokenAmount },
+          { toTokenAmount },
+          slippageRatio
+        )
+      ).toEqual(expected);
+    }
+  );
 });
