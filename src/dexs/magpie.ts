@@ -32,6 +32,7 @@ export const SUPPORT_CHAINS: KnownChainEnum[] = [
   CHAINS_ENUM.KATANA,
   CHAINS_ENUM.TEMPO,
   CHAINS_ENUM.HOOD,
+  CHAINS_ENUM.G0,
 ];
 
 export const getQuote = generateGetQuote({
