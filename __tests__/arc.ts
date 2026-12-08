@@ -8,7 +8,11 @@ import {
   UNI_NATIVE_TO_ADDRESSES,
   verifyRouterAndSpender,
 } from "../src";
-import { resolveSwapTxValue } from "../src/utils";
+import {
+  alignArcNativeAmount,
+  resolveSwapTxValue,
+} from "../src/utils";
+import { getQuote as getOneInchQuote } from "../src/dexs/1inch";
 
 const ARC = CHAINS_ENUM.ARC;
 const routerWhitelist = DEX_ROUTER_WHITELIST as Record<
@@ -141,5 +145,91 @@ describe("Arc Uni 0x3600 USDC native value", () => {
         amount: "1000000",
       })
     ).toBe("0");
+  });
+
+  it("floors 1inch Arc native USDC value to 10^12 precision and honors backend dex_swap_value", () => {
+    expect(alignArcNativeAmount("19977999999999998249")).toBe(
+      "19977999000000000000"
+    );
+    expect(alignArcNativeAmount("999999999999")).toBe("0");
+
+    expect(
+      resolveSwapTxValue({
+        dex: DEX_ENUM.ONEINCH,
+        chain: ARC,
+        fromToken: ARC_NATIVE,
+        payTokenId: ARC_NATIVE,
+        nativeTokenAddress: ARC_NATIVE,
+        amount: "19977999999999998249",
+      })
+    ).toBe("19977999000000000000");
+
+    expect(
+      resolveSwapTxValue({
+        dex: DEX_ENUM.ONEINCH,
+        chain: ARC,
+        fromToken: ARC_NATIVE,
+        payTokenId: ARC_NATIVE,
+        nativeTokenAddress: ARC_NATIVE,
+        amount: "19977999999999998249",
+        dexSwapValue: "19977999000000000000",
+      })
+    ).toBe("19977999000000000000");
+  });
+
+  it("aligns pay_token_raw_amount and tx.value in 1inch Arc quote requests and rejects sub-10^12 dust", async () => {
+    const getSwapQuote = jest.fn(async (params: any) => ({
+      dex_fee_desc: null,
+      dex_swap_calldata: "0x07ed2379",
+      dex_swap_to: "0xE08CAb0828a67291EC4Af1FB3e7f867e206A6bdA",
+      dex_approve_to: "0x111111125421ca6dc452d289314280a0f8842a65",
+      pay_token: { id: ARC_NATIVE, decimals: 18 },
+      receive_token: { id: CRCL, decimals: 18 },
+      receive_token_raw_amount: "4200000000000000000",
+      gas_used: 180000,
+    }));
+
+    const quote = await getOneInchQuote(
+      {
+        fromToken: ARC_NATIVE,
+        fromTokenDecimals: 18,
+        toToken: CRCL,
+        amount: "1234567890123456789",
+        userAddress: "0x3333333333333333333333333333333333333333",
+        slippage: 1,
+        insufficient: false,
+        chain: ARC,
+        chainServerId: "arc",
+        nativeTokenAddress: ARC_NATIVE,
+      },
+      { getSwapQuote } as any
+    );
+
+    expect(getSwapQuote).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pay_token_raw_amount: "1234567000000000000",
+      })
+    );
+    expect(quote.fromTokenAmount).toBe("1234567000000000000");
+    expect(quote.tx.value).toBe("1234567000000000000");
+    expect(quote.spender).toBe("0x111111125421ca6dc452d289314280a0f8842a65");
+
+    await expect(
+      getOneInchQuote(
+        {
+          fromToken: ARC_NATIVE,
+          fromTokenDecimals: 18,
+          toToken: CRCL,
+          amount: "999999999999",
+          userAddress: "0x3333333333333333333333333333333333333333",
+          slippage: 1,
+          insufficient: false,
+          chain: ARC,
+          chainServerId: "arc",
+          nativeTokenAddress: ARC_NATIVE,
+        },
+        { getSwapQuote } as any
+      )
+    ).rejects.toThrow("10^12 wei");
   });
 });

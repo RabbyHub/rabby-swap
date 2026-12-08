@@ -77,6 +77,18 @@ export const getComparableNativeInputAmount = (
   return requestedAmount;
 };
 
+/**
+ * Floor 18-decimal Arc native USDC amount to 6-decimal ERC-20 precision (10^12 wei)
+ * so 1inch AggregationRouterV6 `msg.value` matches `SwapDescription.amount`.
+ */
+export const alignArcNativeAmount = (amount: string): string => {
+  const bn = new BigNumber(amount);
+  if (!bn.isFinite() || bn.lte(0)) {
+    return "0";
+  }
+  return bn.idiv(ARC_NATIVE_SCALE).times(ARC_NATIVE_SCALE).toFixed(0);
+};
+
 /** Uni quotes 0x3600 USDC as a native path on Arc; attach scaled native value. */
 export const resolveSwapTxValue = ({
   dex,
@@ -85,6 +97,7 @@ export const resolveSwapTxValue = ({
   payTokenId,
   nativeTokenAddress,
   amount,
+  dexSwapValue,
 }: {
   dex: DEX_ENUM;
   chain: ChainEnum;
@@ -92,7 +105,19 @@ export const resolveSwapTxValue = ({
   payTokenId: string;
   nativeTokenAddress: string;
   amount: string;
+  dexSwapValue?: string | null;
 }) => {
+  if (
+    dexSwapValue !== undefined &&
+    dexSwapValue !== null &&
+    dexSwapValue !== ""
+  ) {
+    const explicit = new BigNumber(dexSwapValue);
+    if (explicit.isFinite() && explicit.gte(0) && explicit.isInteger()) {
+      return explicit.toFixed(0);
+    }
+  }
+
   if (
     dex === DEX_ENUM.UNI &&
     chain === CHAINS_ENUM.ARC &&
@@ -101,7 +126,15 @@ export const resolveSwapTxValue = ({
     return new BigNumber(amount).times(ARC_NATIVE_SCALE).toFixed(0);
   }
 
-  return isSameAddress(payTokenId, nativeTokenAddress) ? amount : "0";
+  if (!isSameAddress(payTokenId, nativeTokenAddress)) {
+    return "0";
+  }
+
+  if (dex === DEX_ENUM.ONEINCH && chain === CHAINS_ENUM.ARC) {
+    return alignArcNativeAmount(amount);
+  }
+
+  return amount;
 };
 
 export const generateGetQuote =
@@ -135,6 +168,20 @@ export const generateGetQuote =
       );
     }
 
+    const isArcOneInchNativeInput =
+      dex === DEX_ENUM.ONEINCH &&
+      options.chain === CHAINS_ENUM.ARC &&
+      isSameAddress(options.fromToken, nativeTokenAddress) &&
+      !isSameAddress(nativeTokenAddress, ARC_ERC20_USDC);
+    const effectivePayRawAmount = isArcOneInchNativeInput
+      ? alignArcNativeAmount(options.amount)
+      : options.amount;
+    if (isArcOneInchNativeInput && effectivePayRawAmount === "0") {
+      throw new Error(
+        "Arc native USDC amount is below 6-decimal minimum precision (10^12 wei)"
+      );
+    }
+
     const params: Record<string, any> = {
       id: options.userAddress,
       chain_id: chainServerId,
@@ -143,7 +190,7 @@ export const generateGetQuote =
           ? id
           : `${chainServerId}_${id}`,
       pay_token_id: options.fromToken,
-      pay_token_raw_amount: options.amount,
+      pay_token_raw_amount: effectivePayRawAmount,
       receive_token_id: options.toToken,
       slippage: options.slippage / 100,
       fee_rate: options.feeRate,
@@ -167,13 +214,14 @@ export const generateGetQuote =
           fromToken: options.fromToken,
           payTokenId: data.pay_token.id,
           nativeTokenAddress,
-          amount: options.amount,
+          amount: effectivePayRawAmount,
+          dexSwapValue: (data as any).dex_swap_value,
         }),
         to: data.dex_swap_to,
         from: options.userAddress,
       },
       fromToken: data.pay_token.id,
-      fromTokenAmount: options.amount,
+      fromTokenAmount: effectivePayRawAmount,
       fromTokenDecimals: data.pay_token.decimals,
       toToken: data.receive_token.id,
       toTokenAmount: data.receive_token_raw_amount + "",
@@ -182,7 +230,7 @@ export const generateGetQuote =
         dex === DEX_ENUM.PARASWAP ||
         (dex === DEX_ENUM.UNI && options.chain === CHAINS_ENUM.ARC)
           ? DEX_SPENDER_WHITELIST[dex][options.chain]
-          : data.dex_swap_to,
+          : (data as any).dex_approve_to || data.dex_swap_to,
 
       gasUsed: (data as any).gas_used,
       origin: data,
