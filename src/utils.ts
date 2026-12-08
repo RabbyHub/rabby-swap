@@ -52,9 +52,38 @@ export const resolveToTokenReceiver = (
   txFrom: string
 ) => (isSameAddress(encodedReceiver, NULL_ADDRESS) ? txFrom : encodedReceiver);
 
+const floorToArcErc20Precision = (amount: string): string =>
+  new BigNumber(amount)
+    .idiv(ARC_NATIVE_SCALE)
+    .times(ARC_NATIVE_SCALE)
+    .toFixed(0);
+
+/**
+ * Arc 原生 USDC 为 18 位，路由按 6 位 ERC20 精度生成 calldata 金额，
+ * 而 1inch 等要求 msg.value 与该金额严格相等。报价前先截断末尾 12 位，
+ * 使请求金额、tx.value 与 calldata 一致；不足 1e-6 USDC 的余量留在用户钱包。
+ * https://docs.arc.io/arc/concepts/stablecoin-native-model#two-interfaces-one-balance
+ */
+export const resolveSwapPayAmount = ({
+  chain,
+  fromToken,
+  nativeTokenAddress,
+  amount,
+}: {
+  chain: ChainEnum;
+  fromToken: string;
+  nativeTokenAddress: string;
+  amount: string;
+}): string =>
+  chain === CHAINS_ENUM.ARC &&
+  isSameAddress(fromToken, nativeTokenAddress) &&
+  !isSameAddress(nativeTokenAddress, ARC_ERC20_USDC)
+    ? floorToArcErc20Precision(amount)
+    : amount;
+
 /**
  * Arc 原生 USDC 为 18 位，ERC20 接口为 6 位；往返转换会截断末尾 12 位。
- * 仅在金额比较时换算请求值，保留 calldata 解码值、报价和交易金额。
+ * 调用方校验时可能传入未截断的请求值，比较前按同一规则换算，calldata 解码值保持不变。
  * https://docs.arc.io/arc/concepts/stablecoin-native-model#two-interfaces-one-balance
  */
 export const getComparableNativeInputAmount = (
@@ -69,10 +98,7 @@ export const getComparableNativeInputAmount = (
     isSameAddress(decoded.fromToken, native) &&
     !isSameAddress(native, ARC_ERC20_USDC)
   ) {
-    return new BigNumber(requestedAmount)
-      .idiv(ARC_NATIVE_SCALE)
-      .times(ARC_NATIVE_SCALE)
-      .toFixed(0);
+    return floorToArcErc20Precision(requestedAmount);
   }
   return requestedAmount;
 };
@@ -135,6 +161,13 @@ export const generateGetQuote =
       );
     }
 
+    const amount = resolveSwapPayAmount({
+      chain: options.chain,
+      fromToken: options.fromToken,
+      nativeTokenAddress,
+      amount: options.amount,
+    });
+
     const params: Record<string, any> = {
       id: options.userAddress,
       chain_id: chainServerId,
@@ -143,7 +176,7 @@ export const generateGetQuote =
           ? id
           : `${chainServerId}_${id}`,
       pay_token_id: options.fromToken,
-      pay_token_raw_amount: options.amount,
+      pay_token_raw_amount: amount,
       receive_token_id: options.toToken,
       slippage: options.slippage / 100,
       fee_rate: options.feeRate,
@@ -167,13 +200,13 @@ export const generateGetQuote =
           fromToken: options.fromToken,
           payTokenId: data.pay_token.id,
           nativeTokenAddress,
-          amount: options.amount,
+          amount,
         }),
         to: data.dex_swap_to,
         from: options.userAddress,
       },
       fromToken: data.pay_token.id,
-      fromTokenAmount: options.amount,
+      fromTokenAmount: amount,
       fromTokenDecimals: data.pay_token.decimals,
       toToken: data.receive_token.id,
       toTokenAmount: data.receive_token_raw_amount + "",
