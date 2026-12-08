@@ -5,6 +5,7 @@ import type { OpenApiService } from "@rabby-wallet/rabby-api";
 import {
   ARC_ERC20_USDC,
   DEX_ENUM,
+  calldataMismatchReasons,
   DEX_ROUTER_WHITELIST,
   DEX_SPENDER_WHITELIST,
   DEX_SUPPORT_CHAINS,
@@ -332,6 +333,45 @@ describe("Arc native pay amount", () => {
       expect(requestedAmount).toBe("1000001");
       expect(quote.fromTokenAmount).toBe("1000001");
       expect(quote.tx.value).toBe(value);
+    }
+  );
+});
+
+describe("Arc native calldata amount check", () => {
+  const requested = "549563014065126000000";
+  const routed = "549563014000000000000";
+  const check = (dexId: DEX_ENUM, fromTokenAmount: string, chainId = 5042) =>
+    calldataMismatchReasons({
+      dexId,
+      slippage: 0.01,
+      tx: { from: "", to: "", data: "0x", value: routed, chainId },
+      data: {
+        fromToken: ARC_NATIVE,
+        fromTokenAmount,
+        toToken: CRCL,
+        toTokenAmount: "1000000",
+      } as any,
+      decoded: {
+        fromToken: ARC_NATIVE,
+        fromTokenAmount: routed,
+        toToken: CRCL,
+        minReceiveToTokenAmount: "990000",
+      } as any,
+    });
+
+  it.each([DEX_ENUM.ONEINCH, DEX_ENUM.KYBERSWAP, DEX_ENUM.ZEROXAPIV2])(
+    "accepts the unfloored request amount for %s",
+    (dex) => {
+      expect(check(dex, routed)).toEqual([]);
+      expect(check(dex, requested)).toEqual([]);
+    }
+  );
+
+  it.each([DEX_ENUM.KYBERSWAP, DEX_ENUM.ZEROXAPIV2])(
+    "still rejects a real amount difference for %s",
+    (dex) => {
+      expect(check(dex, "549563015000000000000")).toEqual(["from_amount"]);
+      expect(check(dex, requested, 1)).toEqual(["from_amount"]);
     }
   );
 });

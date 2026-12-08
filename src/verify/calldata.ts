@@ -205,7 +205,7 @@ export const calldataMismatchReasons = (
     );
   }
   if (shouldSkipCalldataMatch(p.slippage, decoded, p.data, p.tx)) return [];
-  if (p.dexId === DEX_ENUM.ONEINCH && p.tx.chainId === ARC_CHAIN_ID) {
+  if (p.tx.chainId === ARC_CHAIN_ID) {
     const requestedAmount = getComparableNativeInputAmount(
       p.data.fromTokenAmount,
       decoded,
