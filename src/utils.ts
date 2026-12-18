@@ -1,6 +1,6 @@
 import { OpenApiService } from "@rabby-wallet/rabby-api";
 import { CHAINS_ENUM } from "./chains";
-import type { ChainEnum, KnownChainEnum } from "./chains";
+import type { ChainEnum } from "./chains";
 import BigNumber from "bignumber.js";
 import { QuoteParams, QuoteResult } from "./quote";
 import type { DecodeCalldataResult } from "./calldata/types";
@@ -109,7 +109,6 @@ export const generateGetQuote =
     id,
     dex,
   }: {
-    SUPPORT_CHAINS: KnownChainEnum[];
     id:
       | "matcha"
       | "matcha_v2"
