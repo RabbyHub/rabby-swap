@@ -1,4 +1,4 @@
-import { CHAINS_ENUM } from "@debank/common";
+import type { ChainEnum } from "./chains";
 import { OpenApiService } from "@rabby-wallet/rabby-api";
 import { DEX_ENUM } from "./consts";
 import type {
@@ -67,7 +67,7 @@ export interface QuoteParams {
   /** @deprecated 未使用，保留仅兼容旧版调用方入参。 */
   feeAddress?: string;
   insufficient: boolean;
-  chain: CHAINS_ENUM;
+  chain: ChainEnum;
   fee?: boolean;
   chainServerId: string;
   nativeTokenAddress: string;
