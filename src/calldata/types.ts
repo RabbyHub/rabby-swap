@@ -4,8 +4,6 @@ export interface Tx {
   data: string;
   value: string;
   chainId?: number;
-  gas?: number;
-  gasPrice?: string;
 }
 
 export interface TxWithChainId extends Tx {

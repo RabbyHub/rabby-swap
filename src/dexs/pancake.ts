@@ -19,7 +19,6 @@ export const SUPPORT_CHAINS: KnownChainEnum[] = [
 ];
 
 export const getQuote = generateGetQuote({
-  SUPPORT_CHAINS,
   id: "pancake",
   dex: DEX_ENUM.PANCAKESWAP,
 });
