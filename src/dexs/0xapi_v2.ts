@@ -53,6 +53,7 @@ export const SUPPORT_CHAINS: KnownChainEnum[] = [
   CHAINS_ENUM.MANTLE,
   CHAINS_ENUM.SONIC,
   CHAINS_ENUM.ELYSIUM,
+  CHAINS_ENUM.XLAYER,
 ];
 
 export const getQuote = generateGetQuote({
