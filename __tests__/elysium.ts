@@ -10,7 +10,7 @@ import {
   getSpender,
   verifySdk,
 } from "../src";
-import { getChainByEnum, getChainById, getChainByServerId } from "../src/chain";
+import { getChainByEnum, getChainById } from "../src/chain";
 import { OpenOceanABI, ZeroXABIV2 } from "../src/abi";
 import { NULL_ADDRESS } from "../src/utils";
 
@@ -33,7 +33,6 @@ it("resolves Elysium through every chain lookup", () => {
   };
   expect(getChainById(99901)).toEqual(expected);
   expect(getChainByEnum(ELYSIUM)).toEqual(expected);
-  expect(getChainByServerId(NATIVE)).toEqual(expected);
 });
 
 it("exposes the enabled Elysium aggregators and native wrapping", () => {

@@ -35,7 +35,6 @@ export const SUPPORT_CHAINS: KnownChainEnum[] = [
 ];
 
 export const getQuote = generateGetQuote({
-  SUPPORT_CHAINS,
   id: "magpie",
   dex: DEX_ENUM.MAGPIE,
 });
