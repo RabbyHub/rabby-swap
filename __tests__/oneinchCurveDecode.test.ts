@@ -289,4 +289,68 @@ describe("[1inch] Curve decoding only", () => {
       toToken: usdtBsc,
     });
   });
+
+  it("decodes newly added ETH Curve StableSwap-NG pools (WETH/pufETH, GHO/USDe, 8-coin GHO/PYUSD/RLUSD) and rejects invalid inputs", () => {
+    const curveDex = (
+      pool: string,
+      fromIndex: number,
+      toIndex: number,
+      receiver = false
+    ) =>
+      BigNumber.from(pool)
+        .or(BigNumber.from(2).shl(253))
+        .or(BigNumber.from(receiver ? 2 : 0).shl(184))
+        .or(BigNumber.from(receiver ? 1 : 0).shl(244))
+        .or(BigNumber.from(8).shl(192))
+        .or(BigNumber.from(fromIndex).shl(200))
+        .or(BigNumber.from(8).shl(208))
+        .or(BigNumber.from(toIndex).shl(216))
+        .or(BigNumber.from(fromIndex).shl(224))
+        .or(BigNumber.from(toIndex).shl(232));
+
+    const pufEth = "0xd9a442856c234a39a81a089c06451ebaa4306a72";
+    const gho = "0x40d16fc0246ad3160ccc09b8d0d3a2cd28ae6c2f";
+    const usde = "0x4c9edd5852cd905f086c759e8383e09bff1e68b3";
+    const pyusd = "0x6c3ea9036406852006290770bedfcaba0e23a0e8";
+    const rlusd = "0x8292bb45bf1ee4d140127049757c2e0ff06317ed";
+
+    for (const hasReceiver of [false, true]) {
+      expect(
+        decoded(encode(curveDex("0x39f5b252de249790faed0c2f05abead56d2088e1", 0, 1, hasReceiver), weth))
+      ).toEqual({
+        ...expected,
+        fromToken: weth,
+        toToken: pufEth,
+      });
+
+      expect(
+        decoded(encode(curveDex("0x670a72e6d22b0956c0d2573288f82dcc5d6e3a61", 0, 1, hasReceiver), gho))
+      ).toEqual({
+        ...expected,
+        fromToken: gho,
+        toToken: usde,
+      });
+
+      expect(
+        decoded(encode(curveDex("0xef3a1cae64848f9eb25022de4dcb77b40affe419", 2, 6, hasReceiver), gho))
+      ).toEqual({
+        ...expected,
+        fromToken: gho,
+        toToken: pyusd,
+      });
+
+      expect(
+        decoded(encode(curveDex("0xef3a1cae64848f9eb25022de4dcb77b40affe419", 7, 0, hasReceiver), rlusd))
+      ).toEqual({
+        ...expected,
+        fromToken: rlusd,
+        toToken: usdt,
+      });
+    }
+
+    // Wrong input token or out-of-bounds index must reject
+    expect(decoded(encode(curveDex("0xef3a1cae64848f9eb25022de4dcb77b40affe419", 2, 6, true), usdt))).toBeNull();
+    expect(decoded(encode(curveDex("0xef3a1cae64848f9eb25022de4dcb77b40affe419", 2, 8, false), gho))).toBeNull();
+    expect(decoded(encode(curveDex("0x670a72e6d22b0956c0d2573288f82dcc5d6e3a61", 0, 2, false), gho))).toBeNull();
+  });
 });

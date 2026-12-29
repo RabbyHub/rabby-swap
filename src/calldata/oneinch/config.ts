@@ -83,6 +83,23 @@ export const EXTRA_V2_FACTORIES: Record<number, readonly [string, string][]> = {
       "0x3cd1c46068daea5ebb0d3f55f6915b10648062b8",
       "0x0d994d996174b05cfc7bed897dc1b20b4c458fc8d64fe98bc78b3c64a6b4d093",
     ],
+    // BabyDogeSwap、JetSwap、KnightSwap、PantherSwap（已按链上 getPair + CREATE2 + 4 参数 swap 核对）。
+    [
+      "0x4693b62e5fc9c0a45f89d62e6300a03c85f43137",
+      "0x5646bd1da4b93040d09d9a44666ac5ad7d4eb0711841defc40f00dce1aba0b06",
+    ],
+    [
+      "0x0eb58e5c8aa63314ff5547289185cc4583dfcbd5",
+      "0x3125d0a15fa7af49ce234ba1cf5f931bad0504242e0e1ee9fcd7d1d7aa88c651",
+    ],
+    [
+      "0xf0bc2e21a76513aa7cc2730c7a1d6dee0790751f",
+      "0x4f28dfdda4977962d01e311877b42e2a192039a7276c57cc348ff240475368ee",
+    ],
+    [
+      "0x670f55c6284c629c23bae99f585e3f17e8b9fc31",
+      "0x867d1354ae93986b4c49f35d8d7884f174264895ad8501d50d2cd365933d4aa5",
+    ],
   ],
   // QuickSwap Polygon，依据见 evidence.blocked。
   137: [
@@ -232,6 +249,14 @@ export const CURVE_POOLS: Record<
       ],
       hasReceiver: true,
     },
+    // WETH/pufETH
+    "0x39f5b252de249790faed0c2f05abead56d2088e1": {
+      coins: [
+        "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+        "0xd9a442856c234a39a81a089c06451ebaa4306a72",
+      ],
+      hasReceiver: true,
+    },
     // evaUSDC/evaUSDT
     "0x3c0965582db7a0f660d491aa6174b9438f911c21": {
       coins: [
@@ -336,6 +361,14 @@ export const CURVE_POOLS: Record<
         "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
         "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf",
         "0x06ea695b91700071b161a434fed42d1dcbad9f00",
+      ],
+      hasReceiver: true,
+    },
+    // GHO/USDe
+    "0x670a72e6d22b0956c0d2573288f82dcc5d6e3a61": {
+      coins: [
+        "0x40d16fc0246ad3160ccc09b8d0d3a2cd28ae6c2f",
+        "0x4c9edd5852cd905f086c759e8383e09bff1e68b3",
       ],
       hasReceiver: true,
     },
@@ -673,6 +706,20 @@ export const CURVE_POOLS: Record<
       coins: [
         "0xd9a442856c234a39a81a089c06451ebaa4306a72",
         "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0",
+      ],
+      hasReceiver: true,
+    },
+    // USDT/USDC/GHO/DAI/USDe/USDS/PYUSD/RLUSD
+    "0xef3a1cae64848f9eb25022de4dcb77b40affe419": {
+      coins: [
+        "0xdac17f958d2ee523a2206206994597c13d831ec7",
+        "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+        "0x40d16fc0246ad3160ccc09b8d0d3a2cd28ae6c2f",
+        "0x6b175474e89094c44da98b954eedeac495271d0f",
+        "0x4c9edd5852cd905f086c759e8383e09bff1e68b3",
+        "0xdc035d45d973e3ec169d2276ddab16f1e407384f",
+        "0x6c3ea9036406852006290770bedfcaba0e23a0e8",
+        "0x8292bb45bf1ee4d140127049757c2e0ff06317ed",
       ],
       hasReceiver: true,
     },
