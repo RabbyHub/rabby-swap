@@ -36,6 +36,7 @@ export const SUPPORT_CHAINS: KnownChainEnum[] = [
   CHAINS_ENUM.PLASMA,
   CHAINS_ENUM.HOOD,
   CHAINS_ENUM.ARC,
+  CHAINS_ENUM.INK,
   // No prev2 support
   // CHAINS_ENUM.ROSE,
 ];
